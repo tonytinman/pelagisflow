@@ -146,13 +146,20 @@ class T2CLWriter(AbstractWriter):
             "left"
         )
 
-        new = joined.filter(F.col(f"c.{natural_key_col}").isNull()).select("i.*")
+        # Explicitly select columns from the incoming ("i") alias by name to avoid
+        # ambiguous resolution when both sides of the join share column names.
+        # Using "i.*" is unreliable here and can cause PySpark to resolve duplicate
+        # column names from the wrong side, resulting in NULL values being written
+        # for the changed attributes instead of the new incoming values.
+        incoming_select = [F.col(f"i.{c}").alias(c) for c in incoming_prepared.columns]
+
+        new = joined.filter(F.col(f"c.{natural_key_col}").isNull()).select(*incoming_select)
 
         changed = (
             joined
             .filter(F.col(f"c.{natural_key_col}").isNotNull())
             .filter(F.col(f"i.{change_key_col}") != F.col(f"c.{change_key_col}"))
-            .select("i.*")
+            .select(*incoming_select)
         )
 
         # Soft delete detection
